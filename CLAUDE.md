@@ -2,6 +2,12 @@
 
 Halloween AV show controller for Todd (tdellison13@gmail.com). Node.js server on a Dell laptop at `C:\Users\tdell\haunt-ctrl-v3\`, controlled from iPhone at `http://192.168.1.168:3000`.
 
+## 2027 rebuild — REMOVED (read first)
+- **The story/character bible is GONE** (2026-11-29): `CHARACTER_BIBLE`, `GET /api/character-bible`, the unmarked-grave guardrail (`GUARDRAIL_UNMARKED_GRAVE`, also no longer passed to Lily) and the Jasper/Edgar Llama line bank (`ai/skeletons.js`, `/api/ai/prompt|line|take|react`, the Test-tab Skeleton Lines panel). `/api/ai/speak` now says exact words only (`{character, line}`). Any mention of these further down is HISTORY, not current code.
+- **Kept on purpose:** the Llama client (`ai/llama.js`, still warmed at boot) and `ai/router.js` — Llama vs Qwen roles are still to be decided. The `CHARACTERS` roster, voice IDs and transcripts stay (plumbing, not story).
+- **Not yet removed (separate steps):** Lily's own prompts in `lily/talk.js` still mention her coven/Evelina (stripped when she's renamed), the Lily→Evelina follow-up chain, the storm engine, clue tiers and special beats.
+- New direction: the talking animatronics (Lily, Bob, possibly a third — names to change) get short basic knowledge per character instead of a story bible.
+
 ## Workflow (IMPORTANT)
 - **Make all changes directly to files. Never output code to chat. Never ask the user to copy/paste.**
 - Owner starts everything by double-clicking `start-haunt-ctrl.bat` (desktop shortcut "Haunt Ctrl"): it does `git fetch` + `git reset --hard origin/master`, auto-generates test voices if missing, then runs `node server.js`.
