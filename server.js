@@ -1694,6 +1694,8 @@ const CHARACTERS = [
   // speaker is hooked up when his hardware is ready; until then his voice
   // plays centred on the skeleton zone.
   { id:'bob',     name:'Bob',           zone:'z1', channel:'center', hasMic:false, isStatic:false, voiceId:null },
+  // A possible third talking animatronic (owner, 2026-11-30): ready, off until it exists.
+  { id:'prop3',   name:'Prop 3',        zone:'z1', channel:'center', hasMic:false, isStatic:false, voiceId:null },
   // Another character: add an entry here + its voiceId. No structural changes needed.
 ];
 
@@ -1709,6 +1711,38 @@ function loadVoiceIds() {
   console.log(`[HAUNT] Voice IDs loaded for ${n}/${CHARACTERS.length} characters`);
 }
 loadVoiceIds();
+
+// ─── Co-host roster: the talking animatronics beside Lily ─────────────────────
+// Per machine (hosts.json, gitignored): which co-hosts are on tonight, their
+// names and a one-paragraph personality each. The ids (bob, prop3) never
+// change, so transcripts and voices.json stay keyed the same; the NAME is
+// what guests hear and what the prompt uses, and can be changed any time.
+// Lily herself is the lead and is not in this list.
+const HOSTS_FILE = path.join(__dirname, 'hosts.json');
+const HOST_DEFAULTS = {
+  bob: { enabled: false, name: 'Bob',
+    note: 'A skeleton showman: loud, theatrical, the counterweight to Lily\'s dry watchfulness. Breaks the fourth wall, ' +
+      'jokes about a guest\'s costume, then pivots to a booming mock-threat; pushes a big crowd along.' },
+  prop3: { enabled: false, name: 'Prop 3', note: '' },
+};
+let hosts = JSON.parse(JSON.stringify(HOST_DEFAULTS));
+try {
+  const saved = JSON.parse(fs.readFileSync(HOSTS_FILE, 'utf8'));
+  for (const id of Object.keys(hosts)) hosts[id] = { ...hosts[id], ...(saved[id] || {}) };
+} catch (_) {
+  // First run after the roster arrived: carry over the old BOB: ON switch.
+  try { if (JSON.parse(fs.readFileSync(path.join(__dirname, 'lily-talk.json'), 'utf8')).bob) hosts.bob.enabled = true; } catch (_) {}
+}
+const saveHosts = () => { try { fs.writeFileSync(HOSTS_FILE, JSON.stringify(hosts, null, 2)); } catch (e) { console.log(`[HAUNT] hosts.json not saved: ${e.message}`); } };
+function applyHostNames() {
+  for (const [id, h] of Object.entries(hosts)) { const c = CHARACTERS.find(x => x.id === id); if (c) c.name = h.name; }
+}
+applyHostNames();
+const hostList = () => Object.entries(hosts).map(([id, h]) => {
+  const c = CHARACTERS.find(x => x.id === id);
+  return { id, ...h, hasVoice: !!(c && c.voiceId) };
+});
+const activeCoHosts = () => hostList().filter(h => h.enabled).map(({ id, name, note }) => ({ id, name, note }));
 
 // Spell-cast: 3s green "build" phase, then the cauldron boil loop switches to
 // spell mode driven by the spell's own sequence/colors for 20s, then back to
@@ -3014,11 +3048,13 @@ const lilyTalk = require('./lily/talk').createTalk({
   getStage: () => (STRIKE_SEQUENCE[strikeIndex] || STRIKE_SEQUENCE[0]).name,
   chain: lilyChain,
   onLilyDrop: () => evelinaCover(),
-  // Bob's voice: prepared in parallel with Lily's, played one at a time.
-  speakBob: {
-    prepare: (text) => prepareCharacterVoice('bob', text).catch(e => { broadcastLog(`Bob voice failed: ${e.message}`, 'SYSTEM'); return null; }),
+  // Co-hosts (Bob, a third prop): voices prepared in parallel with Lily's,
+  // played one at a time.
+  getCoHosts: activeCoHosts,
+  speakCoHost: (id) => ({
+    prepare: (text) => prepareCharacterVoice(id, text).catch(e => { broadcastLog(`${(hosts[id] || {}).name || id} voice failed: ${e.message}`, 'SYSTEM'); return null; }),
     play: async (h, heard) => { const v = await h; if (v) await playCharacterVoice(v, { trigger: heard && !heard.startsWith('(') ? 'guest_mic' : 'proactive', engine: 'claude', context: heard }); },
-  },
+  }),
   seeGuests: () => lilyCamera.look(),
   // Her speaker not connected yet: speak through the witch zone instead.
   playFallback: (file) => new Promise((resolve) => {
@@ -3063,7 +3099,25 @@ app.post('/api/lily/talk/say',     lilyRoute(async ({ text }) => lilyTalk.say(te
 app.post('/api/lily/talk/reset',   lilyRoute(async () => lilyTalk.resetConversation()));
 app.post('/api/lily/talk/mode',    lilyRoute(async ({ mode }) => lilyTalk.setMode(mode)));
 app.post('/api/lily/talk/greet',   lilyRoute(async () => lilyTalk.greet()));
-app.post('/api/lily/talk/bob',     lilyRoute(async ({ enabled }) => lilyTalk.setBob(enabled)));
+// Co-host roster: GET the list; POST one host's { enabled, name, note }.
+app.get('/api/hosts', (req, res) => res.json({ ok: true, hosts: hostList() }));
+app.post('/api/hosts/:id', (req, res) => {
+  const h = hosts[req.params.id];
+  if (!h) return res.status(404).json({ ok: false, error: `Unknown co-host "${req.params.id}"` });
+  const b = req.body || {};
+  if (b.enabled !== undefined) h.enabled = !!b.enabled;
+  if (typeof b.name === 'string' && b.name.trim()) h.name = b.name.trim().slice(0, 40);
+  if (typeof b.note === 'string') h.note = b.note.trim().slice(0, 600);
+  saveHosts(); applyHostNames();
+  broadcastLog(`Co-host ${h.name}: ${h.enabled ? 'ON' : 'off'}`, 'SYSTEM');
+  lilyTalk.rosterChanged();
+  res.json({ ok: true, hosts: hostList() });
+});
+// Old switch, kept so existing bookmarks/buttons still work.
+app.post('/api/lily/talk/bob', (req, res) => {
+  hosts.bob.enabled = !!(req.body || {}).enabled; saveHosts(); lilyTalk.rosterChanged();
+  res.json({ ok: true, hosts: hostList() });
+});
 app.post('/api/lily/talk/prepare-greeting', lilyRoute(async () => { await lilyTalk.prepareGreeting(); return lilyTalk.status(); }));
 app.post('/api/lily/talk/speak',   lilyRoute(async ({ text, tone }) => lilyTalk.speak(text, tone)));
 app.post('/api/lily/talk/clip',    lilyRoute(async ({ serial, text }) => lilyTalk.setClipText(Number(serial), text)));

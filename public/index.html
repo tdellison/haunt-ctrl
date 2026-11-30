@@ -1274,7 +1274,7 @@ body::before { animation:scanlines 10s linear infinite; }
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
       <button class="btn btn-purple btn-sm" id="talk-mode-voice" onclick="api('/api/lily/talk/mode',{mode:'voice'})">🗣 ELEVENLABS VOICE</button>
       <button class="btn btn-amber btn-sm" id="talk-mode-clips" onclick="api('/api/lily/talk/mode',{mode:'clips'})">📼 BUILT-IN CLIPS</button>
-      <button class="btn btn-orange btn-sm" id="talk-bob" onclick="api('/api/lily/talk/bob',{enabled:!(window._talk&&window._talk.bob)})">💀 BOB: OFF</button>
+      <span id="talk-cohosts" style="display:contents"></span>
     </div>
     <div class="info-row"><span class="info-key">Talk</span><span class="info-val" id="talk-status">—</span></div>
     <div class="info-row"><span class="info-key">Heard</span><span class="info-val" id="talk-heard">—</span></div>
@@ -1460,6 +1460,13 @@ body::before { animation:scanlines 10s linear infinite; }
 
 <!-- ─── LILY ─── -->
 <div class="pane" id="pane-lily">
+
+  <!-- Co-hosts: the other talking animatronics beside Lily -->
+  <div class="panel" id="cohost-panel">
+    <div class="panel-title"><span class="pt-icon">💀</span>Co-Hosts</div>
+    <div style="font-size:.72em;color:var(--dim2);margin-bottom:8px">Switch a prop on and it joins Lily's conversation. The name is what guests hear; the note is its whole personality — keep it to a few sentences. Voices come from voices.json (bob, prop3).</div>
+    <div id="cohost-rows"></div>
+  </div>
 
   <div class="panel" id="lily-panel">
     <div class="panel-title"><span class="pt-icon">🏮</span>Lily</div>
@@ -2013,8 +2020,6 @@ function renderTalk(t) {
   if (!t) return;
   const cat = t.cataloging ? ` · cataloging clip ${t.cataloging.at} (${t.cataloging.found} found)` : '';
   window._talk = t;
-  const bobBtn = document.getElementById('talk-bob');
-  if (bobBtn) { bobBtn.textContent = `💀 BOB: ${t.bob ? 'ON' : 'OFF'}`; bobBtn.classList.toggle('active', !!t.bob); }
   const voice = t.mode === 'voice';
   document.getElementById('talk-mode-voice').classList.toggle('active', voice);
   document.getElementById('talk-mode-clips').classList.toggle('active', !voice);
@@ -2027,8 +2032,61 @@ function renderTalk(t) {
   document.getElementById('talk-heard').textContent = t.lastHeard || '—';
   const r = t.lastReply;
   document.getElementById('talk-reply').textContent = r
-    ? `${r.clip ? '#' + r.clip + ' ' : ''}"${r.text}"${r.lantern ? ` · ${r.lantern}` : ''}${r.move ? ` · ${r.move}` : ''}${r.where ? ` · via ${r.where}` : ''}` : '—';
+    ? `${r.clip ? '#' + r.clip + ' ' : ''}"${r.text}"${r.lantern ? ` · ${r.lantern}` : ''}${r.move ? ` · ${r.move}` : ''}${r.where ? ` · via ${r.where}` : ''}` +
+      (r.coHosts ? ' · ' + Object.entries(r.coHosts).map(([n, l]) => `${n}: "${l}"`).join(' · ') : '') : '—';
 }
+
+// ── Co-host roster (Bob, a third prop) ────────────────────────────────────────
+async function hostsLoad() {
+  const r = await apiGet('/api/hosts');
+  if (!r?.ok) return;
+  renderHosts(r.hosts);
+}
+async function hostSave(id, patch) {
+  const r = await api('/api/hosts/' + encodeURIComponent(id), patch);
+  if (r?.hosts) renderHosts(r.hosts);
+}
+function renderHosts(list) {
+  // Quick switches in Talk to Lily
+  const quick = document.getElementById('talk-cohosts');
+  quick.textContent = '';
+  for (const h of list) {
+    const b = document.createElement('button');
+    b.className = 'btn btn-orange btn-sm' + (h.enabled ? ' active' : '');
+    b.textContent = `💀 ${h.name.toUpperCase()}: ${h.enabled ? 'ON' : 'OFF'}`;
+    b.onclick = () => hostSave(h.id, { enabled: !h.enabled });
+    quick.append(b);
+  }
+  // Full rows on the LILY tab (leave a row alone while it's being edited)
+  const rows = document.getElementById('cohost-rows');
+  for (const h of list) {
+    let row = document.getElementById('cohost-' + h.id);
+    if (!row) {
+      row = document.createElement('div'); row.id = 'cohost-' + h.id;
+      row.style.cssText = 'border-top:1px solid var(--line,#333);padding:8px 0;display:flex;flex-direction:column;gap:6px';
+      row.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="btn btn-sm" data-k="toggle"></button>
+          <input class="raw-input" data-k="name" maxlength="40" style="flex:1;min-width:120px" placeholder="Name"/>
+          <span class="info-val" data-k="voice"></span>
+          <button class="btn btn-green btn-sm" data-k="save">💾 SAVE</button>
+        </div>
+        <textarea class="raw-input" data-k="note" maxlength="600" rows="2" placeholder="Personality — a few sentences, family-friendly"></textarea>`;
+      rows.append(row);
+      row.querySelector('[data-k=save]').onclick = () => hostSave(h.id, {
+        name: row.querySelector('[data-k=name]').value, note: row.querySelector('[data-k=note]').value });
+    }
+    const t = row.querySelector('[data-k=toggle]');
+    t.className = 'btn btn-sm ' + (h.enabled ? 'btn-green active' : 'btn-red');
+    t.textContent = h.enabled ? 'ON' : 'OFF';
+    t.onclick = () => hostSave(h.id, { enabled: !h.enabled });
+    row.querySelector('[data-k=voice]').textContent = h.hasVoice ? `voice ✓ (${h.id})` : `no voice yet (${h.id})`;
+    for (const k of ['name', 'note']) {
+      const el = row.querySelector(`[data-k=${k}]`);
+      if (document.activeElement !== el) el.value = h[k] || '';
+    }
+  }
+}
+hostsLoad();
 async function talkLoad() {
   const r = await apiGet('/api/lily/talk');
   if (!r?.ok) return;

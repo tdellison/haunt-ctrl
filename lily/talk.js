@@ -152,30 +152,31 @@ function systemPrompt(clips, guardrail) {
 // the ONLY character who talks to the crowd. Evelina reacts to Lily (Lily's
 // Claude call writes Evelina's reaction too, plus a handoff tag); Jasper and
 // Edgar react after, on Llama. The storm stage is passed with every turn.
-// Bob (Ultra Skelly) — second host, owner spec 2026-10-25. Only included when
-// he is switched on (settings.bob), so the prompt never mentions a host who
-// isn't there.
-const BOB_PROMPT = [
-  'CO-HOST BOB: Bob is a skeleton showman standing beside you — loud, theatrical, the counterweight to your dry ' +
-  'watchfulness. He breaks the fourth wall, jokes about a guest\'s costume, then pivots to a booming threat; he ' +
-  'mocks Jasper\'s panic, steps on Edgar\'s punchlines, and pushes a big crowd along. He was the first body ' +
-  'buried in Thornfield (1724), the judge who bound your coven 300 years ago; the Hollow Storm trapped his soul in ' +
-  'his bones and made him its master of ceremonies. He passes "sentence" on guests; the Grand Ritual is his "trial".',
-  'Bob KNOWS what lies in the unmarked grave and keeps it sealed: he only HINTS, never confirms, his hints contradict ' +
-  'each other, and he NEVER states any link between you and that grave. Kid-safe: he never singles out a child\'s ' +
-  'fear — around small children he softens or goes quiet.',
-  'Write Bob\'s line in "bob" (one or two short punchy sentences) or leave it empty. You answer guests first ' +
-  '(lead = "lily") and hand to Bob when it suits; if a guest speaks to Bob BY NAME, set lead = "bob" and let him ' +
-  'answer first — your line then plays AFTER his, so react to what Bob just said (or leave it empty). ' +
-  'The two of you can talk to each other. ' +
-  'Bob never talks over you — one voice at a time.',
-].join('\n\n');
+// Co-hosts: the other talking animatronics beside Lily (Bob the Ultra Skelly,
+// and a possible third prop). Which ones are on, their names and their
+// one-paragraph personalities come from the server's roster (hosts.json), so
+// the prompt only ever mentions a co-host who is switched on, by the name the
+// owner gave it. No story: each personality is a short note, nothing more.
+function coHostPrompt(coHosts) {
+  if (!coHosts || !coHosts.length) return '';
+  const who = coHosts.map(h => `${h.name}: ${h.note || 'a playful Halloween character; keep it short, fun and kid-safe.'}`);
+  const ids = coHosts.map(h => `"${h.id}"`).join(', ');
+  return [
+    `CO-HOSTS beside you tonight:\n${who.join('\n')}`,
+    'Write each co-host\'s line in co_hosts under their id (one or two short punchy sentences) or leave it empty — ' +
+    'not everyone speaks every turn. You answer guests first (lead = "lily"); if a guest speaks to a co-host BY NAME, ' +
+    `set lead to that co-host's id (${ids}) and let them answer first — your line then plays AFTER, so react to what ` +
+    'they said (or leave it empty). Co-hosts can talk to each other and to you, but keep it brief — the guests matter most. ' +
+    'Each co-host keeps their own name; never invent a name for anyone. Kid-safe always: no one singles out a ' +
+    'child\'s fear; around small children everyone softens. One voice at a time, never over each other.',
+  ].join('\n\n');
+}
 
 // Rain night (owner, 2026-10-31): a softer Lily, away from the Hollow Storm
 // plot. Her own prompt (not an override) so nothing from the MC script — the
 // ritual, the stage urgency, the handoffs — leaks in. `location` = where she
 // stands tonight: 'yard' (with her coven, the default) or 'garage'.
-function rainPrompt(guardrail, location = 'yard', raining = false) {
+function rainPrompt(guardrail, location = 'yard', raining = false, coHosts = []) {
   const where = location === 'garage'
     ? 'Tonight you are holding court from the garage doorway, sheltering from the rain, lantern up, welcoming trick-or-treaters in out of the wet.'
     : 'Tonight you stand on the porch at the edge of the graveyard yard with your coven just to your right — your sister witches ' +
@@ -208,11 +209,12 @@ function rainPrompt(guardrail, location = 'yard', raining = false) {
     'head_and_eyes, head_and_arm, all — head or head_and_eyes usually. Tone: normal (most lines), sweet (small children), excited, whisper, ' +
     'ominous (playfully spooky) — strong tones sparingly.',
     'Never reveal, hint at, or speculate about Lenora\'s secret or who lies in the unmarked grave.',
+    coHostPrompt(coHosts),
     guardrail || '',
   ].filter(Boolean).join('\n\n');
 }
 
-function voicePrompt(guardrail, withBob = false) {
+function voicePrompt(guardrail, coHosts = []) {
   return [
     'You are Lethal Lily, the MC and Ringmaster of Thornfield Cemetery (est. 1724) on Halloween night, during ' +
     'the Hollow Storm. You are the ONLY one who speaks directly to the guests. Like a theatrical ringmaster you ' +
@@ -246,7 +248,7 @@ function voicePrompt(guardrail, withBob = false) {
     'angry (scolding), whisper, ominous (storm warnings) — strong tones sparingly.',
     'Never reveal, hint at, or speculate about Lenora\'s secret or who lies in the unmarked grave — that truth ' +
     'stays unspoken, by you and by Evelina.',
-    withBob ? BOB_PROMPT : '',
+    coHostPrompt(coHosts),
     guardrail || '',
   ].filter(Boolean).join('\n\n');
 }
@@ -302,10 +304,12 @@ function createTalk({ lily, log = console.log, logDialogue = () => {}, micsMuted
   chain = null,              // { prepare(choice, stage), play(handle) } — Evelina + skeleton follow-ups
   onLilyDrop = null,         // () => Promise — Evelina covers while Lily's speaker is unreachable
   seeGuests = null,         // () => Promise<string|null> — her camera: what the guests are wearing
-  speakBob = null,           // { prepare(text, tone) -> handle, play(handle, heard) } — Bob's voice
+  getCoHosts = () => [],     // [{ id, name, note }] — the co-hosts switched on (server roster)
+  speakCoHost = null,        // (id) => { prepare(text, tone) -> handle, play(handle, heard) } — a co-host's voice
   isRainMode = () => false,    // rain night: her own softer prompt, the yard cast silent
   getScene = () => ({}) }) {    // { location, lights, strikeAgoSec } for rain-night turns
-  let settings = { mode: 'voice', bob: false };   // bob: co-host on/off (off until his hardware is ready)
+  let settings = { mode: 'voice' };   // co-hosts on/off live in the server roster (hosts.json)
+  const coHosts = () => (settings.mode === 'voice' && speakCoHost ? (getCoHosts() || []) : []);
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch (_) {}
   const saveSettings = () => { try { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2)); } catch (_) {} };
   let clips = [];
@@ -396,14 +400,21 @@ function createTalk({ lily, log = console.log, logDialogue = () => {}, micsMuted
     required: ['line', 'evelina', 'next', 'big_beat', 'spell', 'tone', 'lantern', 'move'],
     additionalProperties: false,
   };
-  const bobSchema = () => {
+  // With co-hosts on: who speaks first, and one line per co-host (by id).
+  const coHostSchema = (hosts) => {
     const sch = JSON.parse(JSON.stringify(voiceSchema));
-    sch.properties.lead = { type: 'string', enum: ['lily', 'bob'] };
-    sch.properties.bob = { type: 'string' };
-    sch.required = [...sch.required, 'lead', 'bob'];
+    const ids = hosts.map(h => h.id);
+    sch.properties.lead = { type: 'string', enum: ['lily', ...ids] };
+    sch.properties.co_hosts = {
+      type: 'object',
+      properties: Object.fromEntries(ids.map(id => [id, { type: 'string' }])),
+      required: ids,
+      additionalProperties: false,
+    };
+    sch.required = [...sch.required, 'lead', 'co_hosts'];
     return sch;
   };
-  const schema = () => settings.mode === 'voice' ? (settings.bob ? bobSchema() : voiceSchema) : ({
+  const schema = () => settings.mode === 'voice' ? (coHosts().length ? coHostSchema(coHosts()) : voiceSchema) : ({
     type: 'object',
     properties: {
       clip: { type: 'integer', enum: [0, ...clips.map(c => c.serial)] },
@@ -432,7 +443,7 @@ function createTalk({ lily, log = console.log, logDialogue = () => {}, micsMuted
       model: MODEL,
       max_tokens: 512,
       output_config: { format: { type: 'json_schema', schema: schema() } },
-      system: [{ type: 'text', text: settings.mode === 'voice' ? (isRainMode() ? rainPrompt(guardrail, getScene().location, !!getScene().raining) : voicePrompt(guardrail, !!(settings.bob && speakBob))) : systemPrompt(clips, guardrail),
+      system: [{ type: 'text', text: settings.mode === 'voice' ? (isRainMode() ? rainPrompt(guardrail, getScene().location, !!getScene().raining, coHosts()) : voicePrompt(guardrail, coHosts())) : systemPrompt(clips, guardrail),
         cache_control: { type: 'ephemeral' } }],
       messages,
     });
@@ -499,22 +510,27 @@ function createTalk({ lily, log = console.log, logDialogue = () => {}, micsMuted
       // span once turned "you should be *terrified*" into "you should be .").
       const tidy = (t) => String(t || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
       const line = tidy(choice.line);
-      const bobLine = settings.bob && speakBob ? tidy(choice.bob) : '';
-      const bobFirst = !!bobLine && choice.lead === 'bob';
-      if (!line && !bobLine) { set({ lastReply: { heard, text: '(stayed silent)' } }); return; }
-      set({ lastReply: { heard, text: line, bob: bobLine || undefined, lead: bobFirst ? 'bob' : 'lily', lantern: choice.lantern, move: choice.move, evelina: choice.evelina, next: choice.next } });
-      // Bob's voice starts generating now, in parallel with Lily's; one voice
-      // at a time — whoever leads speaks first, the other follows.
-      const bobH = bobLine ? speakBob.prepare(bobLine, choice.tone) : null;
-      if (bobFirst) await speakBob.play(bobH, heard);
+      // Co-host lines, in roster order; the one named in lead (if any) goes first.
+      const hostLines = coHosts()
+        .map(h => ({ id: h.id, name: h.name, line: tidy(choice.co_hosts && choice.co_hosts[h.id]) }))
+        .filter(h => h.line);
+      const leader = hostLines.find(h => h.id === choice.lead) || null;
+      const after = hostLines.filter(h => h !== leader);
+      if (!line && !hostLines.length) { set({ lastReply: { heard, text: '(stayed silent)' } }); return; }
+      set({ lastReply: { heard, text: line, coHosts: hostLines.length ? Object.fromEntries(hostLines.map(h => [h.name, h.line])) : undefined,
+        lead: leader ? leader.id : 'lily', lantern: choice.lantern, move: choice.move, evelina: choice.evelina, next: choice.next } });
+      // Every co-host's voice starts generating now, in parallel with Lily's;
+      // playback is one voice at a time — the leader, then Lily, then the rest.
+      for (const h of hostLines) h.handle = speakCoHost(h.id).prepare(h.line, choice.tone);
+      if (leader) await speakCoHost(leader.id).play(leader.handle, heard);
       if (line) logDialogue({ character: 'lily', line, trigger: heard.startsWith('(') ? 'proactive' : 'guest_mic', context: heard, engine: 'claude',
         extra: { mode: 'voice', lantern: choice.lantern, move: choice.move, next: choice.next, bigBeat: choice.big_beat } });
       // The next speakers start preparing NOW (Evelina's voice, the skeleton's
       // Llama line) so they are ready the moment Lily finishes.
-      const handle = chain ? chain.prepare({ ...choice, line: line || bobLine }, getStage()) : null;
-      const where = line ? await speakLine(line, choice) : 'bob only';
+      const handle = chain ? chain.prepare({ ...choice, line: line || (hostLines[0] && hostLines[0].line) }, getStage()) : null;
+      const where = line ? await speakLine(line, choice) : 'co-hosts only';
       set({ lastReply: { ...status.lastReply, where } });
-      if (bobLine && !bobFirst && where !== 'evelina covered') await speakBob.play(bobH, heard);
+      if (where !== 'evelina covered') for (const h of after) await speakCoHost(h.id).play(h.handle, heard);
       if (handle && where !== 'evelina covered') {
         try { await chain.play(handle); } catch (e) { log(`follow-up failed: ${e.message}`); }
       }
@@ -700,7 +716,7 @@ function createTalk({ lily, log = console.log, logDialogue = () => {}, micsMuted
 
   const api = {
     status: () => ({
-      ...status, mode: settings.mode, bob: !!settings.bob, clips: clips.length, model: MODEL, hasKey: !!getApiKey(),
+      ...status, mode: settings.mode, coHosts: coHosts().map(h => h.id), clips: clips.length, model: MODEL, hasKey: !!getApiKey(),
       hasVoiceKey: !!getElevenKey(), voiceId: getVoiceId() || null,
     }),
     setMode(mode) {
@@ -754,7 +770,9 @@ function createTalk({ lily, log = console.log, logDialogue = () => {}, micsMuted
     },
 
     // Voice test with no Claude call: say exactly this text in her voice.
-    setBob(on) { settings.bob = !!on; saveSettings(); history.length = 0; set({}); return api.status(); },
+    // The roster changed (a co-host switched on/off or renamed): start a fresh
+    // conversation so nobody is answered by a voice that just left.
+    rosterChanged() { history.length = 0; set({}); return api.status(); },
     tones: Object.keys(TONES),
     async speak(text, tone = 'normal') {
       if (busy) throw new Error('Lily is still answering');
