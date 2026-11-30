@@ -167,11 +167,26 @@ function cmdPlayMediaFile(serial, enabled = true) {
     hexByte(hi, 'serial hi') + hexByte(lo, 'serial lo') + (enabled ? '01' : '00'));
 }
 
-// Kept for completeness — do not call for Lily (no digital eye display).
+// Ultra Skelly (Bob) only — never call for Lily (no digital eye display).
 function cmdSetEyeIcon(index) {
   if (!EYE_ICONS[index]) throw new Error(`Eye icon index must be 1-18, got ${index}`);
   return buildCommand(TAGS.EYE_ICON, hexByte(index, 'icon'));
 }
+
+// The eye icons that fit a Halloween show. The model may only ever pick from
+// these (its [eye:…] tag is mapped through eyeIconFor); hearts, flags, clovers,
+// snowflakes and confetti are real icons on the prop but never shown.
+const HALLOWEEN_EYES = { normal: 1, angry: 5, squint: 7, orange_cat: 8, spiral: 9, fire: 10, skull: 12 };
+
+// Name → icon index, forgiving about case/spaces/dashes; null when the name is
+// not one of the Halloween eyes (the caller then leaves the eyes as they are).
+function eyeIconFor(name) {
+  const key = String(name || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
+  return HALLOWEEN_EYES[key] || null;
+}
+
+// Short alias for the eye command.
+const cmdEyeIcon = cmdSetEyeIcon;
 
 // The unused-bitfield probe values (0x08-0xF8, step 8) for mapping Lily's five
 // real servo points onto AACA values on real hardware. Feed each through
@@ -189,7 +204,7 @@ function cmdProbeMovement(rawByte) {
 
 module.exports = {
   SERVICE_UUID, WRITE_UUID, NOTIFY_UUID,
-  TAGS, MOVEMENT, LIGHT_CHANNEL, LIGHT_MODE, EYE_ICONS,
+  TAGS, MOVEMENT, LIGHT_CHANNEL, LIGHT_MODE, EYE_ICONS, HALLOWEEN_EYES, eyeIconFor, cmdEyeIcon,
   crc8, buildCommand,
   cmdSetMovement, cmdSetClassicAudio, cmdSetVolume, cmdQueryVolume, cmdQueryVersion,
   cmdSetLightBrightness, cmdSetLightRGB, cmdSetLightMode, cmdPlayMediaFile, cmdSetEyeIcon,

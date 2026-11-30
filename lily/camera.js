@@ -79,7 +79,13 @@ function listCameras(ffmpegBin) {
   });
 }
 
-function createLilyCamera({ log = console.log, getApiKey, trackTokens = () => {}, ffmpegBin = 'ffmpeg', onArrival = () => {} }) {
+// Her own movement must never count as a guest arriving: while she is moving
+// (isSelfMoving) and for SELF_MOTION_TAIL_MS after, motion frames only feed the
+// background model — they can't trigger, and the trigger count starts over.
+const SELF_MOTION_TAIL_MS = 1500;
+
+function createLilyCamera({ log = console.log, getApiKey, trackTokens = () => {}, ffmpegBin = 'ffmpeg', onArrival = () => {}, isSelfMoving = () => false }) {
+  let selfMovingUntil = 0;
   let settings = { enabled: false, device: '', minBrightness: 35, chance: 1, motion: { ...MOTION_DEFAULTS } };
   try {
     const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
@@ -113,6 +119,11 @@ function createLilyCamera({ log = console.log, getApiKey, trackTokens = () => {}
     for (let i = 0; i < MPIX; i++) bg[i] += (frame[i] - bg[i]) * c.adapt;
     const level = total ? changed / total : 0;
     status.motionLevel = Math.round(level * 1000) / 1000;
+    let moving = false;
+    try { moving = !!isSelfMoving(); } catch (_) {}
+    if (moving) selfMovingUntil = Date.now() + SELF_MOTION_TAIL_MS;
+    if (Date.now() < selfMovingUntil) { hotFrames = 0; status.selfMoving = true; return; }
+    status.selfMoving = false;
     if (level >= c.minArea) { hotFrames++; quietFrames = 0; } else { hotFrames = 0; quietFrames++; }
     if (quietFrames >= c.quietFramesToRearm) armed = true;
     if (c.enabled && armed && hotFrames >= c.framesToTrigger) {

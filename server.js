@@ -2928,6 +2928,49 @@ app.post('/api/secrets', (req, res) => {
   res.json({ ok: true, anthropic: !!anthropicKey(), elevenlabs: !!secrets.elevenLabsApiKey });
 });
 
+// ─── Pre-show health check (Setup tab → CHECK EVERYTHING) ──────────────────────
+// Read-only. Linux tools + cloud reachability live in ops/preshow.js; the
+// checks below need this server's live objects. A prop that is switched off
+// reports n/a, not a failure.
+app.get('/api/preshow', async (req, res) => {
+  const opt = (on, ok, detail) => (on ? { ok, detail } : { ok: null, detail: 'switched off' });
+  const report = await require('./ops/preshow').runPreshow({
+    isWindows: IS_WINDOWS,
+    anthropicKey: anthropicKey(),
+    elevenKey: process.env.ELEVENLABS_API_KEY || secrets.elevenLabsApiKey || null,
+    extra: [
+      { name: 'API keys', check: async () => {
+        const a = !!anthropicKey(), e = !!(process.env.ELEVENLABS_API_KEY || secrets.elevenLabsApiKey);
+        return { ok: a && e, detail: `Claude ${a ? 'saved' : 'MISSING'} · ElevenLabs ${e ? 'saved' : 'MISSING'}` };
+      } },
+      { name: 'Speech-to-text (whisper-server)', check: async () => {
+        if (IS_WINDOWS) return { ok: null, detail: 'Linux only' };
+        try { await fetch('http://127.0.0.1:8178/', { signal: AbortSignal.timeout(3000) }); return { ok: true, detail: 'answering on :8178' }; }
+        catch (_) { return { ok: false, detail: 'not answering on :8178 (the CLI fallback is slower)' }; }
+      } },
+      { name: 'Llama', check: async () => { const l = llama.status(); return { ok: !!l.ready, detail: l.ready ? `${l.model} loaded` : (l.lastError || 'not loaded') }; } },
+      { name: 'Lily (Bluetooth)', check: async () => {
+        const s = lily.status();
+        return opt(s.enabled, !!s.connected, s.connected ? `connected ${s.address || ''}${s.armed ? ' · armed' : ' · disarmed'}` : 'NOT connected');
+      } },
+      { name: 'Lily speaker', check: async () => {
+        const s = lily.status();
+        return opt(s.enabled, !!(s.audio && s.audio.routed), s.audio && s.audio.routed ? 'routed' : (s.audio && s.audio.lastError) || 'not routed');
+      } },
+      { name: 'Lily camera', check: async () => {
+        const c = lilyCamera.status();
+        return opt(c.enabled, !!c.running, c.running ? `running ${c.device || ''}` : (c.lastError || 'not running'));
+      } },
+      { name: 'Yard speaker', check: async () => {
+        const y = yardSpeaker.status();
+        return opt(!!y.address, !!y.connected, y.connected ? `connected ${y.name || y.address}` : (y.lastError || 'not connected'));
+      } },
+    ],
+  });
+  broadcastLog(`Pre-show check: ${report.ok ? 'all clear' : 'FAILED — ' + report.failed.join(', ')} (${report.ms} ms)`, 'SYSTEM');
+  res.json(report);
+});
+
 // Lily's own camera: what are the guests wearing? (costume remarks, daylight)
 const lilyCamera = require('./lily/camera').createLilyCamera({
   log: (m) => broadcastLog(m, 'SYSTEM'),
@@ -2937,6 +2980,9 @@ const lilyCamera = require('./lily/camera').createLilyCamera({
   // Camera as her guest sensor (rain night 2026): motion in the drawn box =
   // her PIR firing — she greets, then remarks on the costumes.
   onArrival: () => enqueueSensor('lily'),
+  // She moves while she speaks (her motion follows her audio), so her own arm
+  // and head in the frame are not a new guest.
+  isSelfMoving: () => { try { return lilyTalk.status().phase === 'speaking'; } catch (_) { return false; } },
 });
 if (lilyCamera.settings().enabled) lilyCamera.start();
 process.on('exit', () => lilyCamera.stop());   // never leave its ffmpeg holding the webcam

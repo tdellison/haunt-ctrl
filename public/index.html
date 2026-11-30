@@ -1571,6 +1571,16 @@ body::before { animation:scanlines 10s linear infinite; }
 <!-- ─── SETUP ─── -->
 <div class="pane" id="pane-setup">
 
+  <!-- Pre-show health check -->
+  <div class="panel">
+    <div class="panel-title"><span class="pt-icon">🩺</span>Pre-Show Check</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn btn-green btn-sm" id="preshow-btn" onclick="runPreshow()">🩺 CHECK EVERYTHING</button>
+      <span class="info-val" id="preshow-summary">—</span>
+    </div>
+    <div id="preshow-rows" style="margin-top:8px"></div>
+  </div>
+
   <!-- API keys -->
   <div class="panel">
     <div class="panel-title"><span class="pt-icon">🔑</span>API Keys</div>
@@ -2075,6 +2085,26 @@ async function saveKeys() {
   keysLoad(); talkLoad();
 }
 talkLoad(); keysLoad();
+
+// ── Pre-show health check ─────────────────────────────────────────────────────
+async function runPreshow() {
+  const btn = document.getElementById('preshow-btn'), sum = document.getElementById('preshow-summary');
+  const rows = document.getElementById('preshow-rows');
+  btn.disabled = true; sum.textContent = 'checking…';
+  const r = await apiGet('/api/preshow');
+  btn.disabled = false;
+  if (!r || !r.checks) { sum.textContent = 'check failed to run'; return; }
+  sum.textContent = r.ok ? `✅ all clear (${r.host}, ${(r.ms / 1000).toFixed(1)} s)` : `❌ ${r.failed.length} problem(s): ${r.failed.join(', ')}`;
+  rows.textContent = '';
+  for (const c of r.checks) {
+    const row = document.createElement('div'); row.className = 'info-row';
+    const k = document.createElement('span'); k.className = 'info-key';
+    k.textContent = `${c.ok === true ? '✅' : c.ok === false ? '❌' : '➖'} ${c.name}`;
+    const v = document.createElement('span'); v.className = 'info-val';
+    v.style.whiteSpace = 'pre-line'; v.textContent = c.detail || '';
+    row.append(k, v); rows.append(row);
+  }
+}
 
 // ── State sync ────────────────────────────────────────────────────────────────
 function applyState(s) {
