@@ -19,7 +19,10 @@
    - Pre-show health check result at the top before arming ("All ready ✓" / "Bob: weak signal")
    - Stays ONE page (owner): prop stuff on top, a little scrolling is fine. Fit these into the existing
      prop cards and top bar (small Reconnect button, one-line reply time, health line in the header), no new sections
-   - Port back to christmas-lights: one "offline since" warning per device with "Got it" (Pair 4 logged 135 alerts) */
+   - Port back to christmas-lights: one "offline since" warning per device with "Got it" (Pair 4 logged 135 alerts)
+   TO-DO (maybe): phone alerts via the free ntfy app, purely in the background (no screen, no new section): the
+   server posts one message per drop/recovery to a private topic ("Lily's speaker dropped", "Bob back online"),
+   phone buzzes/sounds even locked. Android + iPhone. Same for christmas-lights. */
 :root{color-scheme:dark;--bg:#110c17;--panel:#1b1424;--line:#2e2438;--ink:#f4efe7;--dim:#a99db6;--pump:#ff7a1a;--ok:#3ddc84;--warn:#f5b83d;--bad:#ff4d5e;--off:#5d5368}
 *{box-sizing:border-box;min-width:0}
 html,body{background:var(--bg);color:var(--ink)}
