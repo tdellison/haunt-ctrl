@@ -11,7 +11,15 @@
    PICTURE the three prop cards with live lamps and signal bars, top of screen
    COLOUR night #110c17, ink #f4efe7, pumpkin #ff7a1a lead, lamp green/amber/red
    TYPE Space Grotesk + Inter
-   LAYOUT laptop: props row, then lights|sound (effects as one dropdown row), then chat; phone: one column */
+   LAYOUT laptop: props row, then lights|sound (effects as one dropdown row), then chat; phone: one column
+   TO ADD (review 2026-12-01, from Halloween 2026 logs: 10 min to first connect, one 4-min speaker drop at 9:44 pm,
+   replies ~3.1 s sent / ~4 s heard):
+   - Reconnect button on each prop card: a dropped speaker is one tap, not a wait through retries
+   - Last reply time on each talking prop's card ("replied in 3.1 s"), so a slowdown shows at once
+   - Pre-show health check result at the top before arming ("All ready ✓" / "Bob: weak signal")
+   - Stays ONE page (owner): prop stuff on top, a little scrolling is fine. Fit these into the existing
+     prop cards and top bar (small Reconnect button, one-line reply time, health line in the header), no new sections
+   - Port back to christmas-lights: one "offline since" warning per device with "Got it" (Pair 4 logged 135 alerts) */
 :root{color-scheme:dark;--bg:#110c17;--panel:#1b1424;--line:#2e2438;--ink:#f4efe7;--dim:#a99db6;--pump:#ff7a1a;--ok:#3ddc84;--warn:#f5b83d;--bad:#ff4d5e;--off:#5d5368}
 *{box-sizing:border-box;min-width:0}
 html,body{background:var(--bg);color:var(--ink)}
